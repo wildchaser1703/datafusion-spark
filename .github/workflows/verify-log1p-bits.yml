@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        spark: ["3.5.9", "4.2.0"]
+        spark: ["3.5.9", "4.1.3", "4.2.0"]
     env:
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -19,6 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 4
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -37,6 +38,27 @@ jobs:
         run: |
           java .verify-log1p/Reference.java > "$REFERENCE_DIR/java.bin"
           python .verify-log1p/spark.py "${{ matrix.spark }}"
+      - name: Prove the new SQL record fails on the old calculation and passes on the fix
+        if: matrix.spark == '4.1.3'
+        shell: bash
+        run: |
+          set -euo pipefail
+          math=crates/spark/src/function/math
+          for path in "$math/log1p.rs" "$math/mod.rs"; do
+            git show "2d1ed27d73680488768f5865c108f2215daa2e2e:$path" > "$path"
+          done
+          if cargo test -p datafusion-spark-sqllogictest -- math/log1p > "$RUNNER_TEMP/before.log" 2>&1; then
+            echo 'Regression case unexpectedly passed on the old code'
+            exit 1
+          fi
+          tail -45 "$RUNNER_TEMP/before.log"
+          grep -F 'FAIL [evaluate] math/log1p.slt' "$RUNNER_TEMP/before.log"
+          grep -F '0.91845703125' "$RUNNER_TEMP/before.log"
+          for path in "$math/log1p.rs" "$math/mod.rs"; do
+            git show "1a20c3ccbb88d99259207bbe175167d2667e83f3:$path" > "$path"
+          done
+          git diff --exit-code -- crates/spark
+          cargo test -p datafusion-spark-sqllogictest -- math/log1p
       - name: Compare actual SparkLog1p scalar and Arrow results with the reference bits
         run: |
           mkdir -p crates/spark/tests
