@@ -1,0 +1,44 @@
+name: Compare SparkLog1p output bits
+on:
+  push:
+    branches: ["verify/spark-434-bits"]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        spark: ["3.5.9", "4.2.0"]
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          rustup default stable
+          java -version
+          rustc -Vv
+          python -m pip install "pyspark==${{ matrix.spark }}"
+          echo "REFERENCE_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Generate the reference outputs using Java and Apache Spark SQL
+        run: |
+          java .verify-log1p/Reference.java > "$REFERENCE_DIR/java.bin"
+          python .verify-log1p/spark.py "${{ matrix.spark }}"
+      - name: Compare actual SparkLog1p scalar and Arrow results with the reference bits
+        run: |
+          mkdir -p crates/spark/tests
+          cp .verify-log1p/bits.rs crates/spark/tests/log1p_bits.rs
+          cargo test -p datafusion-spark --features core --test log1p_bits -- --nocapture
