@@ -1,0 +1,62 @@
+name: Verify Spark log1p
+on:
+  push:
+    branches: ["verify/spark-434-log1p"]
+permissions:
+  contents: read
+concurrency:
+  group: verify-log1p-spark
+  cancel-in-progress: true
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 1a20c3ccbb88d99259207bbe175167d2667e83f3
+      - run: rustup default stable && rustup component add clippy rustfmt
+      - run: cargo fmt --all -- --check
+      - run: cargo test -p datafusion-spark-sqllogictest -- math/log1p
+      - run: cargo test -p datafusion-spark --all-features
+      - run: cargo test -p datafusion-spark-sqllogictest
+      - run: cargo clippy --all-targets --all-features --workspace -- -D warnings
+  licenses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 1a20c3ccbb88d99259207bbe175167d2667e83f3
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: dev/release/run-rat.sh
+  spark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        requirements: ["requirements-spark-3.5.txt", "requirements.txt"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 1a20c3ccbb88d99259207bbe175167d2667e83f3
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r crates/sqllogictest/scripts/${{ matrix.requirements }}
+      - run: python crates/sqllogictest/scripts/pyspark_slt_runner.py crates/sqllogictest/test_files/math/log1p.slt
