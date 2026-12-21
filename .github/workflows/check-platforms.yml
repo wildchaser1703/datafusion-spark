@@ -1,0 +1,31 @@
+name: Verify log1p rounding by platform
+on:
+  push:
+    branches: ["verify/spark-434-platforms"]
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compare platform and revised arithmetic against StrictMath
+        run: |
+          rustup default stable
+          rustc -Vv
+          java -version
+          cp crates/spark/src/function/math/fdlibm.rs .verify-log1p/
+          cd .verify-log1p
+          rustc --edition 2024 -O compare.rs -o compare
+          java Reference.java | ./compare
